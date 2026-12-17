@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FSM Simulator</title>
+<style>
+  :root { --ink:#1f2937; --muted:#64748b; --line:#dbe2ea; --blue:#2563eb; --green:#16a34a; --red:#dc2626; --yellow:#facc15; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; background:#eef2f7; color:var(--ink); }
+  header { padding:14px 20px; background:#172554; color:#fff; }
+  header h1 { margin:0; font-size:19px; }
+  header p { margin:3px 0 0; font-size:12px; color:#bfdbfe; }
+  main { display:grid; grid-template-columns:350px minmax(0,1fr); gap:16px; padding:16px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:16px; }
+  .card h2 { font-size:14px; margin:0 0 10px; }
+  label { display:block; font-size:12px; font-weight:600; margin:10px 0 4px; }
+  input, textarea, select { width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; font:14px ui-monospace,Consolas,monospace; background:#fff; }
+  textarea { height:190px; resize:vertical; }
+  .hint { font-size:11.5px; color:var(--muted); margin-top:5px; line-height:1.5; }
+  button { padding:8px 13px; border:0; border-radius:6px; background:var(--blue); color:#fff; font-weight:600; font-size:13px; cursor:pointer; }
+  button.alt { background:#e2e8f0; color:var(--ink); }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  #message { font-size:12.5px; margin-top:10px; white-space:pre-wrap; }
+  #message.ok { color:var(--green); } #message.err { color:var(--red); }
+  #graph { display:block; width:100%; height:470px; background:#fbfdff; border:1px solid var(--line); border-radius:8px; touch-action:none; }
+  .node { cursor:grab; }
+  .node circle { fill:#fff; stroke:var(--ink); stroke-width:2; transition:fill .2s; }
+  .node text { font:600 14px system-ui; text-anchor:middle; dominant-baseline:central; user-select:none; }
+  .node.active circle { fill:var(--yellow); }
+  .node.accepted circle { fill:#4ade80; }
+  .node.rejected circle { fill:#f87171; }
+  .edge path { fill:none; stroke:#64748b; stroke-width:1.6; }
+  .edge text { font:600 14px ui-monospace,monospace; text-anchor:middle; dominant-baseline:central; fill:var(--blue); paint-order:stroke; stroke:#fff; stroke-width:4px; user-select:none; }
+  .edge.used path { stroke:#ea580c; stroke-width:3; }
+  .edge.used text { fill:#c2410c; }
+  .startArrow { stroke:var(--ink); stroke-width:2; }
+  #tape { display:flex; flex-wrap:wrap; gap:5px; margin-top:14px; min-height:38px; }
+  .cell { min-width:34px; height:38px; display:grid; place-items:center; border:1.5px solid #cbd5e1; border-radius:6px; font:600 16px ui-monospace,monospace; }
+  .cell.done { background:#e2e8f0; color:var(--muted); }
+  .cell.current { background:var(--yellow); border-color:#a16207; }
+  #status { margin-top:12px; padding:12px; border-radius:8px; background:#f1f5f9; text-align:center; font-weight:600; font-size:14px; }
+  #status.accepted { background:#dcfce7; color:#15803d; }
+  #status.rejected { background:#fee2e2; color:#b91c1c; }
+  #status big { display:block; font-size:24px; letter-spacing:2px; }
+  .scroll { overflow-x:auto; }
+  table { border-collapse:collapse; font:13px ui-monospace,monospace; min-width:240px; }
+  th, td { border:1px solid var(--line); padding:6px 14px; text-align:center; }
+  th { background:#f1f5f9; }
+  tr.active td { background:#fef9c3; }
+  @media (max-width:860px) { main { grid-template-columns:minmax(0,1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>FSM Simulator: DFA, NFA, ε-NFA</h1>
+  <p>Teori Bahasa dan Otomata</p>
+</header>
+<main>
+  <aside>
+    <div class="card">
+      <h2>1. Definisi Mesin</h2>
+      <label for="example">Contoh mesin</label>
+      <select id="example"></select>
+      <label for="states">Himpunan state (Q)</label>
+      <input id="states">
+      <label for="alphabet">Himpunan input (Σ)</label>
+      <input id="alphabet">
+      <label for="start">State awal (q₀)</label>
+      <input id="start">
+      <label for="accept">State akhir (F)</label>
+      <input id="accept">
+      <label for="trans">Fungsi transisi (δ)</label>
+      <textarea id="trans" spellcheck="false"></textarea>
+      <div class="hint">
+        Satu transisi per baris: <code>q0, a -&gt; q1</code><br>
+        NFA (banyak tujuan): <code>q0, a -&gt; q0, q1</code><br>
+        Transisi epsilon: <code>q0, eps -&gt; q1</code> (atau <code>ε</code>)<br>
+        Simbol input harus 1 karakter. Baris berawalan # diabaikan.
+      </div>
+      <div class="row"><button id="build">Buat Mesin</button></div>
+      <div id="message"></div>
+    </div>
+  </aside>
+  <section>
+    <div class="card">
+      <h2>2. Diagram State <span id="type" style="color:var(--blue)"></span></h2>
+      <svg id="graph"></svg>
+      <div class="row" style="align-items:center">
+        <button class="alt" id="relayout">Atur ulang posisi</button>
+        <span class="hint" style="margin:0">Node dapat digeser dengan mouse atau sentuhan.</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>3. Simulator String</h2>
+      <label for="input" style="margin-top:0">String uji (kosongkan untuk menguji string kosong ε)</label>
+      <input id="input" placeholder="misal: aabb">
+      <div class="row">
+        <button id="startBtn">▶ Start</button>
+        <button class="alt" id="resetBtn">↺ Reset</button>
+        <button class="alt" id="backBtn">◀ Step Backward</button>
+        <button class="alt" id="fwdBtn">Step Forward ▶</button>
+        <button id="runBtn">⏭ Run All</button>
+      </div>
+      <div id="tape"></div>
+      <div id="status"></div>
+    </div>
+    <div class="card">
+      <h2>Tabel Transisi</h2>
+      <div class="scroll" id="table"></div>
+    </div>
+  </section>
+</main>
+<script>
+const EPS = 'ε';
+const examples = [
+  { name:'DFA: jumlah a genap', states:'q0, q1', alphabet:'a, b', start:'q0', accept:'q0', input:'aabb',
+    trans:'q0, a -> q1\nq0, b -> q0\nq1, a -> q0\nq1, b -> q1' },
+  { name:'DFA: berakhiran "ab"', states:'q0, q1, q2', alphabet:'a, b', start:'q0', accept:'q2', input:'baab',
+    trans:'q0, a -> q1\nq0, b -> q0\nq1, a -> q1\nq1, b -> q2\nq2, a -> q1\nq2, b -> q0' },
+  { name:'NFA: mengandung "aa"', states:'q0, q1, q2', alphabet:'a, b', start:'q0', accept:'q2', input:'baab',
+    trans:'q0, a -> q0, q1\nq0, b -> q0\nq1, a -> q2\nq2, a -> q2\nq2, b -> q2' },
+  { name:'ε-NFA: a*b*', states:'q0, q1', alphabet:'a, b', start:'q0', accept:'q1', input:'aabb',
+    trans:'q0, a -> q0\nq0, eps -> q1\nq1, b -> q1' },
+];
+const $ = id => document.getElementById(id);
+let M = null, pos = {}, steps = null, idx = 0, word = [];
+
+const list = s => s.split(/[,\s]+/).filter(Boolean);
+const esc = s => s.replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const fmt = a => a.length ? '{' + a.join(', ') + '}' : '∅';
+
+function parse() {
+  const err = [];
+  const states = [...new Set(list($('states').value))];
+  const alphabet = [...new Set(list($('alphabet').value))];
+  const start = $('start').value.trim();
+  const accept = [...new Set(list($('accept').value))];
+  if (!states.length) err.push('Himpunan state tidak boleh kosong.');
+  alphabet.forEach(s => {
+    if ([...s].length !== 1) err.push(`Simbol "${s}" harus tepat 1 karakter.`);
+    if (s === EPS) err.push('ε tidak perlu dimasukkan ke himpunan input.');
+  });
+  if (!states.includes(start)) err.push(`State awal "${start}" tidak ada di himpunan state.`);
+  accept.forEach(s => { if (!states.includes(s)) err.push(`State akhir "${s}" tidak ada di himpunan state.`); });
+  const delta = new Map(states.map(s => [s, new Map()]));
+  $('trans').value.split('\n').forEach((raw, i) => {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) return;
+    const m = line.match(/^([^,\s]+)\s*,\s*([^,\s]+)\s*(?:->|→)\s*(.+)$/);
+    if (!m) return err.push(`Baris ${i+1}: format salah. Contoh: q0, a -> q1`);
+    let [, from, sym, to] = m;
+    if (['eps','epsilon',EPS].includes(sym.toLowerCase()) && !alphabet.includes(sym)) sym = EPS;
+    if (!states.includes(from)) return err.push(`Baris ${i+1}: state "${from}" tidak dikenal.`);
+    if (sym !== EPS && !alphabet.includes(sym)) return err.push(`Baris ${i+1}: simbol "${sym}" tidak ada di Σ.`);
+    const targets = list(to);
+    if (!targets.length) return err.push(`Baris ${i+1}: state tujuan kosong.`);
+    for (const t of targets) {
+      if (!states.includes(t)) { err.push(`Baris ${i+1}: state "${t}" tidak dikenal.`); continue; }
+      const d = delta.get(from);
+      if (!d.has(sym)) d.set(sym, new Set());
+      d.get(sym).add(t);
+    }
+  });
+  if (err.length) return { err };
+  let type = 'DFA', complete = true;
+  for (const s of states) {
+    for (const [sym, set] of delta.get(s)) {
+      if (sym === EPS) type = 'ε-NFA';
+      else if (set.size > 1 && type === 'DFA') type = 'NFA';
+    }
+    if (alphabet.some(a => !delta.get(s).has(a))) complete = false;
+  }
+  return { states, alphabet, start, accept, delta, type, complete };
+}
+
+function closure(set) {
+  const out = new Set(set), stack = [...set], edges = [];
+  while (stack.length) {
+    const s = stack.pop();
+    for (const t of M.delta.get(s).get(EPS) || []) {
+      edges.push(s + '\u0000' + t);
+      if (!out.has(t)) { out.add(t); stack.push(t); }
+    }
+  }
+  return { states: M.states.filter(s => out.has(s)), edges };
+}
+
+function compute(w) {
+  const first = closure([M.start]);
+  const res = [{ states:first.states, edges:new Set(first.edges) }];
+  for (const c of w) {
+    const next = new Set(), edges = [];
+    for (const s of res.at(-1).states)
+      for (const t of M.delta.get(s).get(c) || []) { next.add(t); edges.push(s + '\u0000' + t); }
+    const cl = closure(next);
+    res.push({ states:cl.states, edges:new Set(edges.concat(cl.edges)) });
+  }
+  return res;
+}
+
+function layout() {
+  const box = $('graph').getBoundingClientRect(), n = M.states.length;
+  const cx = box.width / 2, cy = box.height / 2;
+  const rx = Math.max(80, box.width / 2 - 110), ry = Math.max(80, box.height / 2 - 105);
+  pos = {};
+  M.states.forEach((s, i) => {
+    const a = Math.PI + 2 * Math.PI * i / n;
+    pos[s] = n === 1 ? { x:cx, y:cy } : { x:cx + rx * Math.cos(a), y:cy + ry * Math.sin(a) };
+  });
+}
+
+function draw() {
+  const R = 28, cur = steps ? steps[idx] : null;
+  const finished = steps && idx === word.length;
+  const ok = finished && cur.states.some(s => M.accept.includes(s));
+  const edges = new Map();
+  for (const [from, d] of M.delta)
+    for (const [sym, set] of d)
+      for (const to of set) {
+        const k = from + '\u0000' + to;
+        if (!edges.has(k)) edges.set(k, { from, to, syms:[] });
+        edges.get(k).syms.push(sym);
+      }
+  let h = `<defs>${[['ah','#64748b'],['ahu','#ea580c'],['ahs','#1f2937']].map(([id,c]) =>
+    `<marker id="${id}" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="${c}"/></marker>`).join('')}</defs>`;
+  for (const [k, e] of edges) {
+    const p = pos[e.from], q = pos[e.to], used = cur && cur.edges.has(k);
+    let d, lx, ly;
+    if (e.from === e.to) {
+      d = `M${p.x-14} ${p.y-24} C${p.x-58} ${p.y-100} ${p.x+58} ${p.y-100} ${p.x+14} ${p.y-24}`;
+      lx = p.x; ly = p.y - 94;
+    } else {
+      const dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy) || 1;
+      const bend = edges.has(e.to + '\u0000' + e.from) ? 42 : 0;
+      const nx = -dy / L, ny = dx / L;
+      const c = { x:(p.x+q.x)/2 + nx*bend*2, y:(p.y+q.y)/2 + ny*bend*2 };
+      const trim = (a) => { const l = Math.hypot(c.x-a.x, c.y-a.y) || 1; return { x:a.x+(c.x-a.x)/l*R, y:a.y+(c.y-a.y)/l*R }; };
+      const a = trim(p), b = trim(q);
+      d = `M${a.x} ${a.y} Q${c.x} ${c.y} ${b.x} ${b.y}`;
+      lx = .25*a.x + .5*c.x + .25*b.x + nx*14; ly = .25*a.y + .5*c.y + .25*b.y + ny*14;
+    }
+    h += `<g class="edge${used ? ' used' : ''}"><path d="${d}" marker-end="url(#${used ? 'ahu' : 'ah'})"/><text x="${lx}" y="${ly}">${esc(e.syms.join(', '))}</text></g>`;
+  }
+  for (const s of M.states) {
+    const p = pos[s];
+    let cls = 'node';
+    if (cur && cur.states.includes(s))
+      cls += !finished ? ' active' : M.accept.includes(s) ? ' accepted' : ok ? ' active' : ' rejected';
+    h += `<g class="${cls}" data-s="${esc(s)}">`;
+    if (s === M.start) h += `<line class="startArrow" x1="${p.x-R-48}" y1="${p.y}" x2="${p.x-R}" y2="${p.y}" marker-end="url(#ahs)"/>`;
+    h += `<circle cx="${p.x}" cy="${p.y}" r="${R}"/>`;
+    if (M.accept.includes(s)) h += `<circle cx="${p.x}" cy="${p.y}" r="${R-5}"/>`;
+    h += `<text x="${p.x}" y="${p.y}">${esc(s)}</text></g>`;
+  }
+  $('graph').innerHTML = h;
+}
+
+function drawTable() {
+  const cols = [...M.alphabet, ...(M.type === 'ε-NFA' ? [EPS] : [])];
+  const act = steps ? steps[idx].states : [];
+  let h = `<table><tr><th>δ</th>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr>`;
+  for (const s of M.states) {
+    const label = (s === M.start ? '→ ' : '') + (M.accept.includes(s) ? '* ' : '') + s;
+    h += `<tr class="${act.includes(s) ? 'active' : ''}"><th>${esc(label)}</th>` + cols.map(c => {
+      const t = [...(M.delta.get(s).get(c) || [])];
+      return `<td>${esc(M.type === 'DFA' ? (t[0] || '—') : fmt(t))}</td>`;
+    }).join('') + '</tr>';
+  }
+  $('table').innerHTML = h + '</table>';
+}
+
+function render() {
+  draw(); drawTable();
+  $('backBtn').disabled = !steps || idx === 0;
+  $('fwdBtn').disabled = !M.states.length || (steps && idx === word.length);
+  $('tape').innerHTML = steps ? word.map((c, i) =>
+    `<div class="cell ${i < idx ? 'done' : i === idx ? 'current' : ''}">${esc(c)}</div>`).join('') : '';
+  const st = $('status');
+  st.className = '';
+  if (!steps) { st.textContent = 'Tekan Start untuk memulai simulasi.'; return; }
+  const a = steps[idx].states;
+  const read = idx ? `Langkah ${idx}/${word.length}, membaca "${word[idx-1]}"` : `Langkah 0/${word.length}, kondisi awal`;
+  if (idx < word.length) { st.textContent = `${read}. State aktif: ${fmt(a)}`; return; }
+  const ok = a.some(s => M.accept.includes(s));
+  st.className = ok ? 'accepted' : 'rejected';
+  st.innerHTML = `<big>${ok ? '✓ ACCEPTED' : '✗ REJECTED'}</big>${esc(read)}. State akhir simulasi: ${esc(fmt(a))}`;
+}
+
+function start() {
+  word = [...$('input').value];
+  const bad = [...new Set(word.filter(c => !M.alphabet.includes(c)))];
+  if (bad.length) {
+    steps = null; render();
+    $('status').className = 'rejected';
+    $('status').textContent = 'REJECTED: simbol ' + bad.map(c => `"${c}"`).join(', ') + ' tidak ada di himpunan input (Σ).';
+    return false;
+  }
+  steps = compute(word); idx = 0; render(); return true;
+}
+function reset() { steps = null; idx = 0; render(); }
+
+function setEnabled(on) {
+  ['startBtn','resetBtn','backBtn','fwdBtn','runBtn','relayout'].forEach(id => $(id).disabled = !on);
+}
+function build() {
+  const r = parse(), msg = $('message');
+  if (r.err) {
+    msg.className = 'err'; msg.textContent = r.err.join('\n');
+    M = null; steps = null; setEnabled(false);
+    $('graph').innerHTML = $('table').innerHTML = $('tape').innerHTML = $('type').textContent = '';
+    $('status').className = ''; $('status').textContent = 'Perbaiki definisi mesin terlebih dahulu.';
+    return;
+  }
+  M = r; setEnabled(true);
+  msg.className = 'ok';
+  msg.textContent = `Mesin berhasil dibuat (${M.type}).` + (M.type === 'DFA' && !M.complete ? '\nCatatan: DFA tidak lengkap. Transisi yang tidak didefinisikan dianggap menuju dead state.' : '');
+  $('type').textContent = '· ' + M.type;
+  layout(); reset();
+}
+
+$('example').innerHTML = examples.map((e, i) => `<option value="${i}">${esc(e.name)}</option>`).join('');
+function load(i) {
+  ['states','alphabet','start','accept','trans','input'].forEach(k => $(k).value = examples[i][k]);
+  build();
+}
+$('example').onchange = e => load(e.target.value);
+$('build').onclick = build;
+$('startBtn').onclick = start;
+$('resetBtn').onclick = reset;
+$('fwdBtn').onclick = () => { if (!steps && !start()) return; if (idx < word.length) idx++; render(); };
+$('backBtn').onclick = () => { if (steps && idx > 0) idx--; render(); };
+$('runBtn').onclick = () => { if (!steps && !start()) return; idx = word.length; render(); };
+$('input').oninput = () => { if (M) reset(); };
+$('relayout').onclick = () => { layout(); draw(); };
+
+let drag = null;
+const svg = $('graph');
+svg.addEventListener('pointerdown', e => {
+  const g = e.target.closest('.node');
+  if (!g) return;
+  const b = svg.getBoundingClientRect(), s = g.dataset.s;
+  drag = { s, dx:pos[s].x - (e.clientX - b.left), dy:pos[s].y - (e.clientY - b.top) };
+  svg.setPointerCapture(e.pointerId);
+});
+svg.addEventListener('pointermove', e => {
+  if (!drag || !M) return;
+  const b = svg.getBoundingClientRect();
+  pos[drag.s] = {
+    x: Math.min(b.width - 30, Math.max(30, e.clientX - b.left + drag.dx)),
+    y: Math.min(b.height - 30, Math.max(30, e.clientY - b.top + drag.dy)) };
+  draw();
+});
+svg.addEventListener('pointerup', () => drag = null);
+svg.addEventListener('pointercancel', () => drag = null);
+load(0);
+</script>
+</body>
+</html>
